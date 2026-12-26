@@ -23,6 +23,9 @@ import java.util.List;
 public class HotbarSaver implements ClientModInitializer {
     private final Path file = FabricLoader.getInstance().getConfigDir().resolve("hotbarsaver.txt");
     private final String[] saved = new String[9];
+    private int step = -1; // slot hotbara, ktory teraz przywracamy (-1 = nic)
+    private int moved = 0;
+    private int missing = 0;
 
     @Override
     public void onInitializeClient() {
@@ -32,7 +35,12 @@ public class HotbarSaver implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (save.wasPressed()) save(client);
-            while (restore.wasPressed()) restore(client);
+            while (restore.wasPressed()) {
+                step = 0;
+                moved = 0;
+                missing = 0;
+            }
+            if (step >= 0) restoreStep(client);
         });
     }
 
@@ -69,11 +77,17 @@ public class HotbarSaver implements ClientModInitializer {
         }
     }
 
-    private void restore(MinecraftClient client) {
-        if (client.player == null || client.interactionManager == null) return;
+    // jedno przelozenie na tick
+    private void restoreStep(MinecraftClient client) {
+        if (client.player == null || client.interactionManager == null) {
+            step = -1;
+            return;
+        }
         var inventory = client.player.getInventory();
-        for (int i = 0; i < 9; i++) {
+        while (step < 9) {
+            int i = step++;
             if (saved[i].isEmpty() || saved[i].equals(id(inventory.getStack(i)))) continue;
+            boolean found = false;
             for (int j = 0; j < 36; j++) {
                 if (j == i || !saved[i].equals(id(inventory.getStack(j)))) continue;
                 // nie zabieraj przedmiotu, ktory juz stoi na swoim miejscu
@@ -82,9 +96,16 @@ public class HotbarSaver implements ClientModInitializer {
                 int slot = j < 9 ? 36 + j : j;
                 client.interactionManager.clickSlot(client.player.playerScreenHandler.syncId,
                         slot, i, SlotActionType.SWAP, client.player);
+                found = true;
                 break;
             }
+            if (found) {
+                moved++;
+                return;
+            }
+            missing++;
         }
-        client.player.sendMessage(Text.literal("Hotbar przywrocony"), true);
+        step = -1;
+        client.player.sendMessage(Text.literal("Przelozone: " + moved + ", nie znalezione: " + missing), true);
     }
 }
